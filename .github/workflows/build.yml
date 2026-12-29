@@ -30,6 +30,7 @@ jobs:
     name: Info
     outputs:
       latest: ${{ steps.infos.outputs.latest }}
+      sha256: ${{ steps.infos.outputs.sha256 }}
     steps:
       - name: Get release info
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -67,8 +68,14 @@ jobs:
             });
 
             // latest release
-            console.log(`Latest release: ${allReleases[allReleases.length - 1].tag_name}`);
-            core.setOutput("latest", allReleases[allReleases.length - 1].tag_name);
+            const latestRelease = allReleases[allReleases.length - 1];
+            const sha256 = latestRelease.assets.find(asset => asset.name.endsWith('.zip')).digest.replace(/^sha256:/, '');
+
+            console.log(`Latest release: ${latestRelease.tag_name}`);
+            console.log(`SHA256: ${sha256}`);
+
+            core.setOutput("latest", latestRelease.tag_name);
+            core.setOutput("sha256", sha256 || '');
 
 
   docker-run:
@@ -79,7 +86,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php-version: [8.4, 8.5]
+        php-version: [8.5]
         variant: [apache, fpm]
   
     permissions:
@@ -177,6 +184,7 @@ jobs:
             PHP_VERSION=${{ matrix.php-version }}
             VARIANT=${{ matrix.variant }}
             WEBTREES_VERSION=${{ needs.infos.outputs.latest }}
+            WEBTREES_SHA256=${{ needs.infos.outputs.sha256 }}
 
       - name: Attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
