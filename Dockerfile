@@ -3,22 +3,9 @@ ARG PHP_VERSION=8.5
 # fpm: PHP-FPM only, serves FastCGI on port 9000 to a web server in another container.
 ARG VARIANT=apache
 
-FROM php:${PHP_VERSION}-${VARIANT} AS base
+FROM php:${PHP_VERSION}-${VARIANT}-trixie AS base
 
-# entrypoint.sh dependencies
-RUN set -ex; \
-    \
-    apt-get update --quiet; \
-    apt-get install --yes --quiet --no-install-recommends \
-        bash \
-        busybox-static \
-        unzip \
-    ; \
-    rm -rf /var/lib/apt/lists/*
-
-# gd needs the image libraries, intl needs ICU, zip needs libzip. git and unzip are what Composer
-# reads a package from a dist archive with.
-RUN set -ex; \
+RUN set -eux; \
     \
     savedAptMark="$(apt-mark showmanual)"; \
     \
@@ -32,8 +19,10 @@ RUN set -ex; \
         libxml2-dev \
         libgmp-dev \
         libssl-dev \
+        libtool \
         libwebp-dev \
         libcurl4-openssl-dev \
+        unzip \
     ; \
     \
     debMultiarch="$(dpkg-architecture --query DEB_BUILD_MULTIARCH)"; \
@@ -51,11 +40,18 @@ RUN set -ex; \
         soap \
     ; \
     \
-# pecl will claim success even if one install fails, so we need to perform each install separately
-    pecl install APCu; \
+	curl --proto '=https' -fsSL https://github.com/php/pie/releases/download/1.6.4/pie.phar -o /tmp/pie.phar; \
+	echo '16e87b4e3870dc3045690afaf0b6833dab4af23b418cebd121aedb96ffe1946d /tmp/pie.phar' | sha256sum --strict --check -; \
+    \
+    php /tmp/pie.phar install --no-cache \
+        apcu/apcu:5.1.28 \
+        igbinary/igbinary:3.2.17RC1 \
+    ; \
+    rm -f /tmp/pie.phar; \
     \
     docker-php-ext-enable \
         apcu \
+        igbinary \
     ; \
     \
 # reset apt-mark's "manual" list so that "purge --auto-remove" will remove all build dependencies
@@ -70,7 +66,7 @@ RUN set -ex; \
         | xargs -rt apt-mark manual; \
     \
     apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false; \
-    rm -rf /var/lib/apt/lists/*
+    apt-get distclean
 
 # Opcache
 ENV PHP_OPCACHE_VALIDATE_TIMESTAMPS="0" \
@@ -80,7 +76,7 @@ ENV PHP_OPCACHE_VALIDATE_TIMESTAMPS="0" \
 # Limits
 ENV PHP_MEMORY_LIMIT="512M" \
     PHP_UPLOAD_LIMIT="512M"
-RUN set -ex; \
+RUN set -eux; \
     \
     # OPcache is built into PHP from 8.5 on, and an extension to enable before
     if ! php -r 'exit(extension_loaded("Zend OPcache") ? 0 : 1);'; then \
@@ -96,15 +92,21 @@ RUN set -ex; \
         echo 'opcache.max_wasted_percentage=${PHP_OPCACHE_MAX_WASTED_PERCENTAGE}'; \
         echo 'opcache.interned_strings_buffer=16'; \
         echo 'opcache.fast_shutdown=1'; \
-    } > $PHP_INI_DIR/conf.d/opcache-recommended.ini; \
+    } > ${PHP_INI_DIR}/conf.d/opcache-recommended.ini; \
     \
-    echo 'apc.enable_cli=1' >> $PHP_INI_DIR/conf.d/docker-php-ext-apcu.ini; \
+    echo 'apc.enable_cli=1' >> ${PHP_INI_DIR}/conf.d/docker-php-ext-apcu.ini; \
+    \
+    { \
+        echo 'apc.serializer=igbinary'; \
+        echo 'session.serialize_handler=igbinary'; \
+        echo 'session.upload_progress.enabled=0'; \
+    } >> "${PHP_INI_DIR}/conf.d/docker-php-ext-igbinary.ini"; \
     \
     { \
         echo 'memory_limit=${PHP_MEMORY_LIMIT}'; \
         echo 'upload_max_filesize=${PHP_UPLOAD_LIMIT}'; \
         echo 'post_max_size=${PHP_UPLOAD_LIMIT}'; \
-    } > $PHP_INI_DIR/conf.d/limits.ini;
+    } > ${PHP_INI_DIR}/conf.d/limits.ini;
 
 # Fails the build when an extension webtrees needs did not make it into the image.
 RUN set -e; \
@@ -113,31 +115,34 @@ RUN set -e; \
         php -r "exit(extension_loaded('$ext') ? 0 : 1);" || { echo "Missing PHP extension: $ext" >&2; exit 1; }; \
     done
 
-ARG UID=1000
-ARG GID=1000
-RUN set -ex; \
-    \
-    groupadd --gid "${GID}" webtrees || true; \
-    useradd --uid "${UID}" --gid "${GID}" --create-home webtrees; \
-    mkdir --parents /var/www/html; \
-    chown webtrees:webtrees /var/www/html
-
-ENV HOME=/home/webtrees
 WORKDIR /var/www/html
-USER webtrees
 
-ARG WEBTREES_VERSION=2.2.6
+ARG WEBTREES_VERSION=2.2.8
+ARG WEBTREES_SHA256=3f48b7c10ce083c138f5dfb2b23d988204b6e2ed6b8e14816b86510ea7279040
 ENV WEBTREES_VERSION="${WEBTREES_VERSION}"
+ENV WEBTREES_SHA256="${WEBTREES_SHA256}"
 LABEL org.opencontainers.image.version="v${WEBTREES_VERSION}"
-RUN set -ex; \
+RUN set -eux; \
+    \
+    fetchDeps=" \
+        unzip \
+    "; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends $fetchDeps; \
     \
     cd /var/www/html; \
     curl -fsSL -o webtrees.zip "https://github.com/fisharebest/webtrees/releases/download/${WEBTREES_VERSION}/webtrees-${WEBTREES_VERSION}.zip"; \
+    echo "${WEBTREES_SHA256}  webtrees.zip" | sha256sum --strict --check -; \
     unzip webtrees.zip; \
     rm webtrees.zip; \
+    \
     mv webtrees/* .; \
     rmdir webtrees; \
-    test -f index.php
+    chown --recursive www-data:www-data data modules_v4; \
+    test -f index.php; \
+    \
+    apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false $fetchDeps; \
+    apt-get distclean
 
 COPY entrypoint.sh /usr/local/bin/
 COPY install.php /usr/local/lib/webtrees/
@@ -147,9 +152,7 @@ ENTRYPOINT ["entrypoint.sh"]
 
 FROM base AS variant-apache
 
-USER root
-
-RUN set -ex; \
+RUN set -eux; \
     \
     a2enmod headers rewrite remoteip; \
     { \
@@ -157,29 +160,19 @@ RUN set -ex; \
         echo RemoteIPTrustedProxy 10.0.0.0/8; \
         echo RemoteIPTrustedProxy 172.16.0.0/12; \
         echo RemoteIPTrustedProxy 192.168.0.0/16; \
-    } > $APACHE_CONFDIR/conf-available/remoteip.conf; \
+    } > ${APACHE_CONFDIR}/conf-available/remoteip.conf; \
     a2enconf remoteip
 
 # set apache config LimitRequestBody
 ENV APACHE_BODY_LIMIT=1073741824
-RUN set -ex; \
+RUN set -eux; \
     \
     { \
         echo 'LimitRequestBody ${APACHE_BODY_LIMIT}'; \
-    } > $APACHE_CONFDIR/conf-available/apache-limits.conf; \
+    } > ${APACHE_CONFDIR}/conf-available/apache-limits.conf; \
     a2enconf apache-limits
 
-RUN mkdir --parents /var/run/apache2 /var/lock/apache2 \
-    && chown --recursive webtrees:webtrees /var/run/apache2 /var/lock/apache2 /var/log/apache2
-
-# envvars reads the two below with := , so an environment already carrying them wins. Apache cannot
-# change user once it has started as one, and telling it which user that is keeps it from warning.
-ENV APACHE_RUN_USER=webtrees
-ENV APACHE_RUN_GROUP=webtrees
-
-COPY --chown=webtrees:webtrees .htaccess /var/www/html/.htaccess
-
-USER webtrees
+COPY .htaccess /var/www/html/.htaccess
 
 # Fails the build on an invalid Apache configuration.
 RUN apache2ctl -t
@@ -189,24 +182,13 @@ CMD ["apache2-foreground"]
 
 FROM base AS variant-fpm
 
-USER root
-
-# The pool runs as the user that starts PHP-FPM: user and group can only be set when starting as
-# root, and FPM warns about them otherwise.
-RUN set -ex; \
-    \
-    sed -i -E 's/^(user|group) = /;\1 = /' /usr/local/etc/php-fpm.d/www.conf
-
 # The web server serves public/ itself, from a volume it shares with this container. The entrypoint
 # fills that volume from this copy whenever it holds another webtrees version.
-RUN set -ex; \
+RUN set -eux; \
     \
     echo "${WEBTREES_VERSION}" > /var/www/html/public/.webtrees-version; \
-    chown webtrees:webtrees /var/www/html/public/.webtrees-version; \
     mkdir --parents /usr/src/webtrees; \
     cp -a /var/www/html/public /usr/src/webtrees/public
-
-USER webtrees
 
 # Fails the build on an invalid PHP-FPM configuration.
 RUN php-fpm --test
@@ -215,3 +197,5 @@ CMD ["php-fpm"]
 
 
 FROM variant-${VARIANT}
+
+USER www-data

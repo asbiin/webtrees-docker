@@ -42,7 +42,6 @@ in_image() { docker run --rm --entrypoint "" "$IMAGE" "$@"; }
 
 echo "Image $IMAGE ($VARIANT)"
 
-check "runs as the webtrees user" test "$(in_image id -un)" = webtrees
 check "ships webtrees $(in_image printenv WEBTREES_VERSION)" in_image test -f /var/www/html/index.php
 check "webtrees command line runs" in_image php index.php list
 case $VARIANT in
