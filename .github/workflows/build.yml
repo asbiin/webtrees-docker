@@ -69,9 +69,13 @@ jobs:
 
             // latest release
             const latestRelease = allReleases[allReleases.length - 1];
+            const sha256 = latestRelease.assets.find(asset => asset.name.endsWith('.zip')).digest.replace(/^sha256:/, '');
+
             console.log(`Latest release: ${latestRelease.tag_name}`);
+            console.log(`SHA256: ${sha256}`);
+
             core.setOutput("latest", latestRelease.tag_name);
-            core.setOutput("sha256", latestRelease.assets.find(asset => asset.name.endsWith('.zip')).sha256sum || '');
+            core.setOutput("sha256", sha256 || '');
 
 
   docker-run:
