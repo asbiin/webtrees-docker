@@ -51,10 +51,10 @@ The image is published on the GitHub container registry as `ghcr.io/asbiin/webtr
 | `fpm` | fpm | The latest webtrees release. |
 | `2.2.8`, `2.2.8-apache` | apache | A given webtrees release. |
 | `2.2.8-fpm` | fpm | A given webtrees release. |
-| `2.2.8-php8.6-apache`, `2.2.8-php8.5-apache`, `2.2.8-php8.6`, `2.2.8-php8.5` | apache | A given webtrees release on a given PHP version. |
-| `2.2.8-php8.6-fpm`, `2.2.8-php8.5-fpm` | fpm | A given webtrees release on a given PHP version. |
+| `2.2.8-php8.5-apache`, `2.2.8-php8.5` | apache | A given webtrees release on a given PHP version. |
+| `2.2.8-php8.5-fpm` | fpm | A given webtrees release on a given PHP version. |
 
-The tags without a flavor (`latest`, `2.2.8`, `2.2.8-php8.6`) are the `apache` flavor. The tags without a PHP version use PHP 8.6.
+The tags without a flavor (`latest`, `2.2.8`, `2.2.8-php8.5`) are the `apache` flavor. The tags without a PHP version use PHP 8.5.
 
 The tags of the current webtrees release are rebuilt every week; the tags of older releases stop being updated. Pin a version tag on a production site and [upgrade](#upgrading) when you decide to.
 
@@ -415,7 +415,7 @@ docker build --build-arg VARIANT=fpm -t webtrees:fpm .
 | Build argument | Default | Description |
 |---|---|---|
 | `VARIANT` | `apache` | Flavor to build: `apache` or `fpm`. |
-| `PHP_VERSION` | `8.5` | Version of the `php` base image. The CI builds 8.5 and 8.6. |
+| `PHP_VERSION` | `8.5` | Version of the `php` base image. The CI builds 8.5. |
 | `WEBTREES_VERSION` | `2.2.8` | webtrees release to install. The CI passes the latest release. |
 | `UID` | `1000` | UID of the `webtrees` user. |
 | `GID` | `1000` | GID of the `webtrees` user. |
