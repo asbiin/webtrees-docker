@@ -44,7 +44,7 @@ RUN set -eux; \
 	echo '16e87b4e3870dc3045690afaf0b6833dab4af23b418cebd121aedb96ffe1946d /tmp/pie.phar' | sha256sum --strict --check -; \
     \
     php /tmp/pie.phar install --no-cache \
-        apcu/apcu:5.1.28 \
+        apcu/apcu:5.2.0 \
         igbinary/igbinary:3.2.17RC1 \
     ; \
     rm -f /tmp/pie.phar; \
